@@ -9,8 +9,10 @@ export type Question = {
   correctAnswer: "A" | "B" | "C" | "D";
   explanation: string;
   chapterId?: string;
+  passageId?: string;
 };
 export type Chapter = { id: string; name: string };
+export type Passage = { id: string; title: string; text: string };
 export type HistoryRecord = {
   id: string;
   categoryId: string;
@@ -27,6 +29,7 @@ const KEYS = {
   SUBJECTS: "quiz_subjects",
   QUESTIONS: "quiz_questions",
   CHAPTERS: "quiz_chapters",
+  PASSAGES: "quiz_passages",
   HISTORY: "quiz_history",
   BOOKMARKS: "quiz_bookmarks",
 };
@@ -72,6 +75,7 @@ export function initializeData() {
     setLocal(KEYS.SUBJECTS, DEFAULT_SUBJECTS);
     setLocal(KEYS.QUESTIONS, DEFAULT_QUESTIONS);
     setLocal(KEYS.CHAPTERS, {});
+    setLocal(KEYS.PASSAGES, {});
     setLocal(KEYS.HISTORY, []);
     setLocal(KEYS.BOOKMARKS, []);
   }
@@ -93,22 +97,26 @@ export const Storage = {
   deleteSubject: (id: string) => {
     const subjects = Storage.getSubjects();
     setLocal(KEYS.SUBJECTS, subjects.filter(s => s.id !== id));
-    
+
     const questions = Storage.getQuestionsDict();
     delete questions[id];
     setLocal(KEYS.QUESTIONS, questions);
-    
+
     const chapters = Storage.getChaptersDict();
     delete chapters[id];
     setLocal(KEYS.CHAPTERS, chapters);
-    
+
+    const passages = Storage.getPassagesDict();
+    delete passages[id];
+    setLocal(KEYS.PASSAGES, passages);
+
     const history = Storage.getHistory();
     setLocal(KEYS.HISTORY, history.filter(h => h.categoryId !== id));
-    
+
     const bookmarks = Storage.getBookmarks();
     setLocal(KEYS.BOOKMARKS, bookmarks.filter(b => b.categoryId !== id));
   },
-  
+
   getQuestionsDict: () => getLocal<Record<string, Question[]>>(KEYS.QUESTIONS, {}),
   getQuestions: (categoryId: string) => Storage.getQuestionsDict()[categoryId] || [],
   saveQuestions: (categoryId: string, questions: Question[]) => {
@@ -116,7 +124,7 @@ export const Storage = {
     dict[categoryId] = questions;
     setLocal(KEYS.QUESTIONS, dict);
   },
-  
+
   getChaptersDict: () => getLocal<Record<string, Chapter[]>>(KEYS.CHAPTERS, {}),
   getChapters: (categoryId: string) => Storage.getChaptersDict()[categoryId] || [],
   saveChapters: (categoryId: string, chapters: Chapter[]) => {
@@ -124,7 +132,15 @@ export const Storage = {
     dict[categoryId] = chapters;
     setLocal(KEYS.CHAPTERS, dict);
   },
-  
+
+  getPassagesDict: () => getLocal<Record<string, Passage[]>>(KEYS.PASSAGES, {}),
+  getPassages: (categoryId: string) => Storage.getPassagesDict()[categoryId] || [],
+  savePassages: (categoryId: string, passages: Passage[]) => {
+    const dict = Storage.getPassagesDict();
+    dict[categoryId] = passages;
+    setLocal(KEYS.PASSAGES, dict);
+  },
+
   getHistory: () => getLocal<HistoryRecord[]>(KEYS.HISTORY, []),
   addHistory: (record: Omit<HistoryRecord, "id" | "date">) => {
     const history = Storage.getHistory();
@@ -140,24 +156,24 @@ export const Storage = {
     setLocal(KEYS.HISTORY, history.filter(h => h.categoryId !== categoryId));
   },
   clearHistory: () => setLocal(KEYS.HISTORY, []),
-  
+
   getBookmarks: () => getLocal<Bookmark[]>(KEYS.BOOKMARKS, []),
   toggleBookmark: (categoryId: string, questionId: string) => {
     const bookmarks = Storage.getBookmarks();
     const index = bookmarks.findIndex(b => b.categoryId === categoryId && b.questionId === questionId);
     if (index >= 0) {
       setLocal(KEYS.BOOKMARKS, bookmarks.filter((_, i) => i !== index));
-      return false; // removed
+      return false;
     } else {
       setLocal(KEYS.BOOKMARKS, [...bookmarks, { categoryId, questionId }]);
-      return true; // added
+      return true;
     }
   },
   isBookmarked: (categoryId: string, questionId: string) => {
     return Storage.getBookmarks().some(b => b.categoryId === categoryId && b.questionId === questionId);
   },
   clearBookmarks: () => setLocal(KEYS.BOOKMARKS, []),
-  
+
   clearAll: () => {
     localStorage.clear();
   }

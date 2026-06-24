@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation, useParams } from "wouter";
 import { Layout } from "@/components/layout";
-import { Storage, Subject, Question, Chapter } from "@/lib/storage";
+import { Storage, Subject, Question, Chapter, Passage } from "@/lib/storage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +24,7 @@ export default function ManagePage() {
   const [subject, setSubject] = useState<Subject | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [passages, setPassages] = useState<Passage[]>([]);
   
   const [activeTab, setActiveTab] = useState("list");
   const [filterChapter, setFilterChapter] = useState<string>("all");
@@ -43,6 +44,16 @@ export default function ManagePage() {
   const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
   const [editChapterName, setEditChapterName] = useState("");
 
+  // Passage management state
+  const [newPassageTitle, setNewPassageTitle] = useState("");
+  const [newPassageText, setNewPassageText] = useState("");
+  const [editingPassage, setEditingPassage] = useState<Passage | null>(null);
+  const [editPassageTitle, setEditPassageTitle] = useState("");
+  const [editPassageText, setEditPassageText] = useState("");
+
+  // Question passage assignment (add form)
+  const [qPassage, setQPassage] = useState<string>("none");
+
   // Question edit dialog
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
   const [eqText, setEqText] = useState("");
@@ -53,6 +64,7 @@ export default function ManagePage() {
   const [eqCorrect, setEqCorrect] = useState<"A"|"B"|"C"|"D">("A");
   const [eqExplanation, setEqExplanation] = useState("");
   const [eqChapter, setEqChapter] = useState<string>("none");
+  const [eqPassage, setEqPassage] = useState<string>("none");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importChapterId, setImportChapterId] = useState<string>("none");
@@ -220,6 +232,7 @@ export default function ManagePage() {
     setSubject(sub);
     setQuestions(Storage.getQuestions(categoryId));
     setChapters(Storage.getChapters(categoryId));
+    setPassages(Storage.getPassages(categoryId));
   }, [categoryId, setLocation]);
 
   const handleSaveQuestion = () => {
@@ -237,7 +250,8 @@ export default function ManagePage() {
       D: qD.trim(),
       correctAnswer: qCorrect,
       explanation: qExplanation.trim(),
-      chapterId: qChapter === "none" ? undefined : qChapter
+      chapterId: qChapter === "none" ? undefined : qChapter,
+      passageId: qPassage === "none" ? undefined : qPassage,
     };
 
     const updated = [newQ, ...questions];
@@ -268,6 +282,7 @@ export default function ManagePage() {
     setEqCorrect(q.correctAnswer);
     setEqExplanation(q.explanation || "");
     setEqChapter(q.chapterId || "none");
+    setEqPassage(q.passageId || "none");
   };
 
   const handleSaveEditQuestion = () => {
@@ -286,6 +301,7 @@ export default function ManagePage() {
       correctAnswer: eqCorrect,
       explanation: eqExplanation.trim(),
       chapterId: eqChapter === "none" ? undefined : eqChapter,
+      passageId: eqPassage === "none" ? undefined : eqPassage,
     };
     const newList = questions.map(q => q.id === updated.id ? updated : q);
     Storage.saveQuestions(categoryId, newList);
@@ -311,6 +327,48 @@ export default function ManagePage() {
     setChapters(updated);
     setEditingChapterId(null);
     toast({ title: "Đã đổi tên chương" });
+  };
+
+  const handleAddPassage = () => {
+    if (!categoryId || !newPassageTitle.trim() || !newPassageText.trim()) {
+      toast({ title: "Vui lòng nhập tiêu đề và nội dung đoạn văn", variant: "destructive" });
+      return;
+    }
+    const added: Passage = { id: crypto.randomUUID(), title: newPassageTitle.trim(), text: newPassageText.trim() };
+    const updated = [...passages, added];
+    Storage.savePassages(categoryId, updated);
+    setPassages(updated);
+    setNewPassageTitle("");
+    setNewPassageText("");
+    toast({ title: "Đã thêm đoạn văn" });
+  };
+
+  const handleSaveEditPassage = () => {
+    if (!categoryId || !editingPassage) return;
+    if (!editPassageTitle.trim() || !editPassageText.trim()) {
+      toast({ title: "Vui lòng nhập đầy đủ thông tin", variant: "destructive" });
+      return;
+    }
+    const updated = passages.map(p => p.id === editingPassage.id
+      ? { ...p, title: editPassageTitle.trim(), text: editPassageText.trim() }
+      : p
+    );
+    Storage.savePassages(categoryId, updated);
+    setPassages(updated);
+    setEditingPassage(null);
+    toast({ title: "Đã lưu đoạn văn" });
+  };
+
+  const handleDeletePassage = (id: string) => {
+    if (!categoryId || !confirm("Xóa đoạn văn này? Các câu hỏi liên kết sẽ mất đoạn văn.")) return;
+    const updated = passages.filter(p => p.id !== id);
+    Storage.savePassages(categoryId, updated);
+    setPassages(updated);
+    // Unlink questions that referenced this passage
+    const unlinked = questions.map(q => q.passageId === id ? { ...q, passageId: undefined } : q);
+    Storage.saveQuestions(categoryId, unlinked);
+    setQuestions(unlinked);
+    toast({ title: "Đã xóa đoạn văn" });
   };
 
   const handleDeleteChapter = (id: string) => {
@@ -420,10 +478,11 @@ export default function ManagePage() {
   return (
     <Layout title={`Quản lý: ${subject.name}`} showBack>
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="list">Danh sách ({questions.length})</TabsTrigger>
           <TabsTrigger value="add">Thêm câu hỏi</TabsTrigger>
-          <TabsTrigger value="chapters">Quản lý chương ({chapters.length})</TabsTrigger>
+          <TabsTrigger value="chapters">Chương ({chapters.length})</TabsTrigger>
+          <TabsTrigger value="passages">Đoạn văn ({passages.length})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="list" className="space-y-4">
@@ -617,11 +676,16 @@ export default function ManagePage() {
             ) : (
               filteredQuestions.map((q, i) => (
                 <div key={q.id} className="bg-card border border-border p-4 rounded-xl relative group pr-12">
-                  <div className="flex gap-2 mb-2">
+                  <div className="flex gap-2 mb-2 flex-wrap">
                     <Badge variant="outline">Câu {questions.length - questions.indexOf(q)}</Badge>
                     {q.chapterId && (
                       <Badge variant="secondary" className="bg-primary/10 text-primary hover:bg-primary/20">
                         {chapters.find(c => c.id === q.chapterId)?.name || "Unknown"}
+                      </Badge>
+                    )}
+                    {q.passageId && (
+                      <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20">
+                        📄 {passages.find(p => p.id === q.passageId)?.title || "Đoạn văn"}
                       </Badge>
                     )}
                   </div>
@@ -673,6 +737,21 @@ export default function ManagePage() {
                     <SelectItem value="none">Không thuộc chương nào</SelectItem>
                     {chapters.map(c => (
                       <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Đoạn văn (Tùy chọn)</Label>
+                <Select value={qPassage} onValueChange={setQPassage}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Chọn đoạn văn" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Không thuộc đoạn văn nào</SelectItem>
+                    {passages.map(p => (
+                      <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -784,6 +863,85 @@ export default function ManagePage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        <TabsContent value="passages">
+          <Card>
+            <CardHeader>
+              <CardTitle>Quản lý đoạn văn</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="space-y-3 p-4 rounded-xl border border-dashed border-border">
+                <div className="space-y-2">
+                  <Label>Tiêu đề đoạn văn</Label>
+                  <Input
+                    placeholder="VD: Đoạn văn 1 - Bài đọc hiểu..."
+                    value={newPassageTitle}
+                    onChange={e => setNewPassageTitle(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Nội dung đoạn văn</Label>
+                  <Textarea
+                    placeholder="Nhập nội dung đoạn văn/bài đọc..."
+                    value={newPassageText}
+                    onChange={e => setNewPassageText(e.target.value)}
+                    rows={5}
+                    className="resize-none"
+                  />
+                </div>
+                <Button onClick={handleAddPassage} className="w-full">
+                  <Plus className="w-4 h-4 mr-2" /> Thêm đoạn văn
+                </Button>
+              </div>
+
+              <div className="space-y-3">
+                {passages.length === 0 ? (
+                  <p className="text-sm text-muted-foreground text-center py-4">Chưa có đoạn văn nào</p>
+                ) : (
+                  passages.map(p => {
+                    const count = questions.filter(q => q.passageId === p.id).length;
+                    return (
+                      <div key={p.id} className="p-4 rounded-xl border border-border bg-card space-y-2">
+                        {editingPassage?.id === p.id ? (
+                          <div className="space-y-3">
+                            <Input value={editPassageTitle} onChange={e => setEditPassageTitle(e.target.value)} />
+                            <Textarea value={editPassageText} onChange={e => setEditPassageText(e.target.value)} rows={4} className="resize-none" />
+                            <div className="flex gap-2">
+                              <Button size="sm" onClick={handleSaveEditPassage} className="flex-1">
+                                <Check className="w-4 h-4 mr-1" /> Lưu
+                              </Button>
+                              <Button size="sm" variant="outline" onClick={() => setEditingPassage(null)} className="flex-1">
+                                <X className="w-4 h-4 mr-1" /> Huỷ
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="font-semibold">{p.title}</p>
+                                <Badge variant="outline" className="text-xs mt-1">{count} câu hỏi</Badge>
+                              </div>
+                              <div className="flex gap-1 shrink-0">
+                                <Button size="icon" variant="ghost" onClick={() => { setEditingPassage(p); setEditPassageTitle(p.title); setEditPassageText(p.text); }}>
+                                  <Edit2 className="w-4 h-4 text-muted-foreground" />
+                                </Button>
+                                <Button size="icon" variant="ghost" onClick={() => handleDeletePassage(p.id)}>
+                                  <Trash2 className="w-4 h-4 text-destructive/70 hover:text-destructive" />
+                                </Button>
+                              </div>
+                            </div>
+                            <p className="text-sm text-muted-foreground whitespace-pre-wrap line-clamp-3">{p.text}</p>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
       </Tabs>
 
       {/* Edit Question Dialog */}
@@ -796,6 +954,21 @@ export default function ManagePage() {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label>Đoạn văn (Tùy chọn)</Label>
+              <Select value={eqPassage} onValueChange={setEqPassage}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Chọn đoạn văn" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Không thuộc đoạn văn nào</SelectItem>
+                  {passages.map(p => (
+                    <SelectItem key={p.id} value={p.id}>{p.title}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             <div className="space-y-2">
               <Label>Chương</Label>
               <Select value={eqChapter} onValueChange={setEqChapter}>

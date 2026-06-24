@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useLocation, useParams } from "wouter";
 import { Layout } from "@/components/layout";
-import { Storage, Question, Subject } from "@/lib/storage";
+import { Storage, Question, Subject, Passage } from "@/lib/storage";
 import { getQuizParams } from "@/lib/quiz-params";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -41,10 +41,12 @@ export default function QuizPage() {
   
   const [subject, setSubject] = useState<Subject | null>(null);
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
+  const [passages, setPassages] = useState<Passage[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, AnswerState>>({});
   const [bookmarked, setBookmarked] = useState<Record<string, boolean>>({});
   const [showExitDialog, setShowExitDialog] = useState(false);
+  const [passageExpanded, setPassageExpanded] = useState(true);
 
   // Edit dialog state
   const [showEditDialog, setShowEditDialog] = useState(false);
@@ -96,6 +98,7 @@ export default function QuizPage() {
     });
 
     setQuestions(preparedQs);
+    setPassages(Storage.getPassages(categoryId));
     
     const bms = Storage.getBookmarks();
     const bmMap: Record<string, boolean> = {};
@@ -246,6 +249,27 @@ export default function QuizPage() {
             transition={{ duration: 0.2 }}
             className="flex-1 flex flex-col"
           >
+            {currentQ.passageId && (() => {
+              const passage = passages.find(p => p.id === currentQ.passageId);
+              if (!passage) return null;
+              return (
+                <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/5 overflow-hidden">
+                  <button
+                    onClick={() => setPassageExpanded(v => !v)}
+                    className="w-full flex items-center justify-between px-4 py-2.5 text-left"
+                  >
+                    <span className="text-sm font-semibold text-amber-600 dark:text-amber-400">📄 {passage.title}</span>
+                    <span className="text-xs text-muted-foreground">{passageExpanded ? "Thu gọn ▲" : "Xem ▼"}</span>
+                  </button>
+                  {passageExpanded && (
+                    <div className="px-4 pb-4">
+                      <p className="text-sm text-foreground/80 whitespace-pre-wrap leading-relaxed">{passage.text}</p>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="mb-6 relative">
               <div className="absolute -top-2 right-0 flex items-center gap-1">
                 <Button
