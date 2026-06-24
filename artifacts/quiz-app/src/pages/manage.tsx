@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Trash2, Plus, Download, Upload, Edit2, Check, X, Share2, Copy, Loader2, ImageIcon, AlertCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -42,6 +42,17 @@ export default function ManagePage() {
   const [newChapter, setNewChapter] = useState("");
   const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
   const [editChapterName, setEditChapterName] = useState("");
+
+  // Question edit dialog
+  const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
+  const [eqText, setEqText] = useState("");
+  const [eqA, setEqA] = useState("");
+  const [eqB, setEqB] = useState("");
+  const [eqC, setEqC] = useState("");
+  const [eqD, setEqD] = useState("");
+  const [eqCorrect, setEqCorrect] = useState<"A"|"B"|"C"|"D">("A");
+  const [eqExplanation, setEqExplanation] = useState("");
+  const [eqChapter, setEqChapter] = useState<string>("none");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importChapterId, setImportChapterId] = useState<string>("none");
@@ -245,6 +256,42 @@ export default function ManagePage() {
     Storage.saveQuestions(categoryId, updated);
     setQuestions(updated);
     toast({ title: "Đã xóa câu hỏi" });
+  };
+
+  const openEditQuestion = (q: Question) => {
+    setEditingQuestion(q);
+    setEqText(q.question);
+    setEqA(q.A);
+    setEqB(q.B);
+    setEqC(q.C);
+    setEqD(q.D);
+    setEqCorrect(q.correctAnswer);
+    setEqExplanation(q.explanation || "");
+    setEqChapter(q.chapterId || "none");
+  };
+
+  const handleSaveEditQuestion = () => {
+    if (!categoryId || !editingQuestion) return;
+    if (!eqText.trim() || !eqA.trim() || !eqB.trim() || !eqC.trim() || !eqD.trim()) {
+      toast({ title: "Vui lòng nhập đầy đủ thông tin", variant: "destructive" });
+      return;
+    }
+    const updated: Question = {
+      ...editingQuestion,
+      question: eqText.trim(),
+      A: eqA.trim(),
+      B: eqB.trim(),
+      C: eqC.trim(),
+      D: eqD.trim(),
+      correctAnswer: eqCorrect,
+      explanation: eqExplanation.trim(),
+      chapterId: eqChapter === "none" ? undefined : eqChapter,
+    };
+    const newList = questions.map(q => q.id === updated.id ? updated : q);
+    Storage.saveQuestions(categoryId, newList);
+    setQuestions(newList);
+    setEditingQuestion(null);
+    toast({ title: "Đã lưu thay đổi" });
   };
 
   const handleAddChapter = () => {
@@ -586,14 +633,24 @@ export default function ManagePage() {
                       </div>
                     ))}
                   </div>
-                  <Button 
-                    variant="ghost" 
-                    size="icon" 
-                    className="absolute top-2 right-2 text-muted-foreground hover:text-destructive"
-                    onClick={() => handleDeleteQuestion(q.id)}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
+                  <div className="absolute top-2 right-2 flex gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-muted-foreground hover:text-primary"
+                      onClick={() => openEditQuestion(q)}
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </Button>
+                    <Button 
+                      variant="ghost" 
+                      size="icon" 
+                      className="text-muted-foreground hover:text-destructive"
+                      onClick={() => handleDeleteQuestion(q.id)}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
                 </div>
               ))
             )}
@@ -728,6 +785,90 @@ export default function ManagePage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Edit Question Dialog */}
+      <Dialog open={!!editingQuestion} onOpenChange={open => { if (!open) setEditingQuestion(null); }}>
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Edit2 className="w-4 h-4" /> Sửa câu hỏi
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label>Chương</Label>
+              <Select value={eqChapter} onValueChange={setEqChapter}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Chọn chương" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Không thuộc chương nào</SelectItem>
+                  {chapters.map(c => (
+                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Nội dung câu hỏi</Label>
+              <Textarea
+                value={eqText}
+                onChange={e => setEqText(e.target.value)}
+                rows={3}
+                className="resize-none"
+              />
+            </div>
+
+            <div className="space-y-3">
+              <Label>Các đáp án (chọn đáp án đúng)</Label>
+              <RadioGroup value={eqCorrect} onValueChange={v => setEqCorrect(v as "A"|"B"|"C"|"D")} className="space-y-2">
+                <div className="flex items-center gap-3">
+                  <RadioGroupItem value="A" id="eq-rA" />
+                  <Label htmlFor="eq-rA" className="w-8 text-center font-bold">A</Label>
+                  <Input value={eqA} onChange={e => setEqA(e.target.value)} className="flex-1" />
+                </div>
+                <div className="flex items-center gap-3">
+                  <RadioGroupItem value="B" id="eq-rB" />
+                  <Label htmlFor="eq-rB" className="w-8 text-center font-bold">B</Label>
+                  <Input value={eqB} onChange={e => setEqB(e.target.value)} className="flex-1" />
+                </div>
+                <div className="flex items-center gap-3">
+                  <RadioGroupItem value="C" id="eq-rC" />
+                  <Label htmlFor="eq-rC" className="w-8 text-center font-bold">C</Label>
+                  <Input value={eqC} onChange={e => setEqC(e.target.value)} className="flex-1" />
+                </div>
+                <div className="flex items-center gap-3">
+                  <RadioGroupItem value="D" id="eq-rD" />
+                  <Label htmlFor="eq-rD" className="w-8 text-center font-bold">D</Label>
+                  <Input value={eqD} onChange={e => setEqD(e.target.value)} className="flex-1" />
+                </div>
+              </RadioGroup>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Giải thích (tuỳ chọn)</Label>
+              <Textarea
+                value={eqExplanation}
+                onChange={e => setEqExplanation(e.target.value)}
+                rows={2}
+                className="resize-none"
+                placeholder="Giải thích vì sao đáp án đó đúng..."
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="flex gap-2 mt-2">
+            <Button variant="outline" className="flex-1" onClick={() => setEditingQuestion(null)}>
+              Huỷ
+            </Button>
+            <Button className="flex-1" onClick={handleSaveEditQuestion}>
+              Lưu thay đổi
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Layout>
   );
 }
