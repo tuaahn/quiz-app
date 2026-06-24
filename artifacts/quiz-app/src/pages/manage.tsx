@@ -387,7 +387,10 @@ export default function ManagePage() {
 
   const handleExport = () => {
     if (!subject) return;
-    const dataStr = JSON.stringify(questions, null, 2);
+    const exportData = passages.length > 0
+      ? { questions, passages }
+      : questions;
+    const dataStr = JSON.stringify(exportData, null, 2);
     const blob = new Blob([dataStr], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -404,37 +407,85 @@ export default function ManagePage() {
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const data = JSON.parse(event.target?.result as string);
-        if (!Array.isArray(data)) throw new Error("File JSON phải chứa một mảng.");
-        
+        const raw = JSON.parse(event.target?.result as string);
+
+        // Support both { questions, passages } object and flat array
+        const isObjectFormat = !Array.isArray(raw) && raw !== null && typeof raw === "object" && Array.isArray(raw.questions);
+        const itemList: unknown[] = isObjectFormat ? raw.questions : (Array.isArray(raw) ? raw : []);
+        const importedPassages: Passage[] = isObjectFormat && Array.isArray(raw.passages) ? raw.passages : [];
+
+        if (itemList.length === 0) throw new Error("File JSON không có câu hỏi hợp lệ.");
+
+        // Merge passages — avoid duplicates by id
+        let updatedPassages = [...passages];
+        const existingPassageIds = new Set(updatedPassages.map(p => p.id));
+        // Also build a map for inline passageTitle → passage
+        const passageTitleMap: Record<string, string> = {}; // title → id
+
+        // First handle explicit passages array
+        for (const p of importedPassages) {
+          if (p.id && p.title && p.text) {
+            if (!existingPassageIds.has(p.id)) {
+              updatedPassages.push(p);
+              existingPassageIds.add(p.id);
+            }
+            passageTitleMap[p.title] = p.id;
+          }
+        }
+
         let imported = 0;
         const newQs: Question[] = [];
-        
-        for (const item of data) {
-          if (item.question && item.A && item.B && item.C && item.D && ["A","B","C","D"].includes(item.correctAnswer)) {
+
+        for (const item of itemList as Record<string, unknown>[]) {
+          if (item.question && item.A && item.B && item.C && item.D && ["A","B","C","D"].includes(item.correctAnswer as string)) {
+            // Handle inline passageTitle / passageText
+            let resolvedPassageId: string | undefined = undefined;
+            if (item.passageTitle && item.passageText) {
+              const title = item.passageTitle as string;
+              if (passageTitleMap[title]) {
+                resolvedPassageId = passageTitleMap[title];
+              } else {
+                const newP: Passage = { id: crypto.randomUUID(), title, text: item.passageText as string };
+                updatedPassages.push(newP);
+                existingPassageIds.add(newP.id);
+                passageTitleMap[title] = newP.id;
+                resolvedPassageId = newP.id;
+              }
+            } else if (item.passageId) {
+              // passageId reference — only use if that passage exists
+              const pid = item.passageId as string;
+              if (existingPassageIds.has(pid)) resolvedPassageId = pid;
+            }
+
             newQs.push({
               id: crypto.randomUUID(),
-              question: item.question,
-              A: item.A,
-              B: item.B,
-              C: item.C,
-              D: item.D,
-              correctAnswer: item.correctAnswer,
-              explanation: item.explanation || "",
-              chapterId: assignChapter ?? (item.chapterId || undefined),
+              question: item.question as string,
+              A: item.A as string,
+              B: item.B as string,
+              C: item.C as string,
+              D: item.D as string,
+              correctAnswer: item.correctAnswer as "A"|"B"|"C"|"D",
+              explanation: (item.explanation as string) || "",
+              chapterId: assignChapter ?? ((item.chapterId as string) || undefined),
+              passageId: resolvedPassageId,
             });
             imported++;
           }
         }
-        
+
         if (imported > 0) {
-          const updated = [...newQs, ...questions];
-          Storage.saveQuestions(categoryId, updated);
-          setQuestions(updated);
+          const updatedQs = [...newQs, ...questions];
+          Storage.saveQuestions(categoryId, updatedQs);
+          setQuestions(updatedQs);
+          if (updatedPassages.length !== passages.length) {
+            Storage.savePassages(categoryId, updatedPassages);
+            setPassages(updatedPassages);
+          }
           const chapterLabel = assignChapter
             ? `vào chương "${chapters.find(c => c.id === assignChapter)?.name}"`
             : "";
-          toast({ title: `Đã nhập ${imported} câu hỏi ${chapterLabel}` });
+          const passageCount = updatedPassages.length - passages.length;
+          toast({ title: `Đã nhập ${imported} câu hỏi ${chapterLabel}${passageCount > 0 ? `, ${passageCount} đoạn văn` : ""}` });
         } else {
           toast({ title: "Không tìm thấy câu hỏi hợp lệ trong file", variant: "destructive" });
         }
@@ -447,17 +498,41 @@ export default function ManagePage() {
   };
 
   const downloadSample = () => {
-    const sample = [
-      {
-        question: "Nội dung câu hỏi mẫu?",
-        A: "Đáp án A",
-        B: "Đáp án B",
-        C: "Đáp án C",
-        D: "Đáp án D",
-        correctAnswer: "A",
-        explanation: "Giải thích đáp án"
-      }
-    ];
+    const sample = {
+      questions: [
+        {
+          question: "Câu hỏi không có đoạn văn?",
+          A: "Đáp án A",
+          B: "Đáp án B",
+          C: "Đáp án C",
+          D: "Đáp án D",
+          correctAnswer: "A",
+          explanation: "Giải thích đáp án"
+        },
+        {
+          question: "Câu hỏi 1 thuộc đoạn văn (dùng passageTitle + passageText)?",
+          A: "Đáp án A",
+          B: "Đáp án B",
+          C: "Đáp án C",
+          D: "Đáp án D",
+          correctAnswer: "B",
+          explanation: "Giải thích",
+          passageTitle: "Đoạn văn về mùa xuân",
+          passageText: "Mùa xuân là mùa đầu tiên trong năm, thời tiết ấm áp và cây cối đâm chồi nảy lộc..."
+        },
+        {
+          question: "Câu hỏi 2 cùng đoạn văn (dùng chung passageTitle)?",
+          A: "Đáp án A",
+          B: "Đáp án B",
+          C: "Đáp án C",
+          D: "Đáp án D",
+          correctAnswer: "C",
+          explanation: "Giải thích",
+          passageTitle: "Đoạn văn về mùa xuân"
+        }
+      ],
+      passages: []
+    };
     const blob = new Blob([JSON.stringify(sample, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

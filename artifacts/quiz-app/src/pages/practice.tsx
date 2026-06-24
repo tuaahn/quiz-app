@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useLocation, useParams } from "wouter";
 import { Layout } from "@/components/layout";
 import { Storage, Question, Subject, Passage } from "@/lib/storage";
+import { getQuizParams, clearQuizParams } from "@/lib/quiz-params";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
@@ -76,8 +77,15 @@ export default function PracticePage() {
     }
 
     const allQ = Storage.getQuestions(categoryId);
-    const practiceQs = allQ.filter(q => wrongIds.has(q.id));
-    
+    let practiceQs = allQ.filter(q => wrongIds.has(q.id));
+
+    // Respect count from quiz-params (set by home page practice dialog)
+    const qp = getQuizParams();
+    if (qp && qp.categoryId === categoryId && qp.count > 0) {
+      practiceQs = shuffle(practiceQs).slice(0, qp.count);
+      clearQuizParams();
+    }
+
     // Shuffle and format
     const preparedQs: QuizQuestion[] = shuffle(practiceQs).map(q => {
       const opts = [
