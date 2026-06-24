@@ -3,11 +3,12 @@ import OpenAI from "openai";
 
 const router: IRouter = Router();
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
-
 router.post("/ocr", async (req, res) => {
+  if (!process.env.OPENAI_API_KEY) {
+    res.status(503).json({ error: "Tính năng OCR chưa được cấu hình. Vui lòng thêm OPENAI_API_KEY." });
+    return;
+  }
+  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const { imageBase64, mimeType } = req.body as {
     imageBase64?: string;
     mimeType?: string;
